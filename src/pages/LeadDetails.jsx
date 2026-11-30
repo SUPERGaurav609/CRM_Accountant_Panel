@@ -254,6 +254,8 @@ export default function LeadDetails() {
         ? lead.items 
         : (lead.productId ? [{ name: lead.productId.name || 'Product', quantity: lead.productQuantity || 1, productId: lead.productId }] : []);
 
+      const currentWhId = lead.dispatchWarehouse?._id?.toString() || lead.dispatchWarehouse?.toString() || '';
+
       let itemsHtml = '';
       if (rawItems.length > 0) {
         itemsHtml = rawItems.map((it, idx) => {
@@ -263,6 +265,8 @@ export default function LeadDetails() {
             prodObj = it.productId;
           }
 
+          const itemCurrentWhId = it.warehouse?._id?.toString() || it.warehouse?.toString() || currentWhId;
+
           const optionsHtml = warehouses.map(w => {
             const stockEntry = (prodObj?.warehouseStock || []).find(ws => 
               (ws.warehouse?._id?.toString() || ws.warehouse?.toString()) === w._id.toString()
@@ -270,7 +274,8 @@ export default function LeadDetails() {
             const qty = stockEntry ? stockEntry.quantity : 0;
             const isAvailable = qty > 0;
             const stockBadge = isAvailable ? `[Stock: ${qty} Available]` : `[Stock: 0 - Out of Stock]`;
-            return `<option value="${w._id}" data-stock="${qty}">
+            const isSelected = itemCurrentWhId === w._id.toString();
+            return `<option value="${w._id}" data-stock="${qty}" ${isSelected ? 'selected' : ''}>
               ${w.name} (${w.code || w.city || 'WH'}) — ${stockBadge}
             </option>`;
           }).join('');
@@ -312,20 +317,32 @@ export default function LeadDetails() {
             </div>
           `;
         }).join('');
+      } else {
+        itemsHtml = `
+          <div style="background: #ffffff; padding: 12px 14px; border-radius: 12px; margin-bottom: 10px; border: 1px solid #e2e8f0;">
+            <label style="display: block; font-weight: 700; font-size: 12px; color: #334155; margin-bottom: 6px;">Select Warehouse *:</label>
+            <select id="swal-single-wh" style="width: 100%; padding: 8px 10px; border-radius: 8px; border: 1.5px solid #cbd5e1; font-size: 13px; font-weight: 700; color: #0f172a; background-color: #f8fafc;">
+              <option value="">-- Select Dispatch Warehouse --</option>
+              ${warehouses.map(w => `<option value="${w._id}" ${currentWhId === w._id.toString() ? 'selected' : ''}>${w.name} (${w.code || w.city || 'WH'})${w.city ? ` - ${w.city}` : ''}</option>`).join('')}
+            </select>
+          </div>
+        `;
       }
 
       // Master options
       const masterOptionsHtml = warehouses.map(w => 
-        `<option value="${w._id}">${w.name} (${w.code || w.city || 'WH'})${w.city ? ` - ${w.city}` : ''}</option>`
+        `<option value="${w._id}" ${currentWhId === w._id.toString() ? 'selected' : ''}>${w.name} (${w.code || w.city || 'WH'})${w.city ? ` - ${w.city}` : ''}</option>`
       ).join('');
 
+      const isAlreadyTransferred = !!lead.transferredToInstallation;
+
       const { value: formValues } = await Swal.fire({
-        title: '🚚 Dispatch & Stock Out',
+        title: isAlreadyTransferred ? '📦 Select / Change Dispatch Warehouse' : '🚚 Dispatch & Stock Out',
         width: '580px',
         html: `
           <div style="text-align: left; font-size: 13px;">
             <p style="margin-bottom: 12px; color: #475569; font-size: 13px;">
-              Select the warehouse for each product to dispatch for <b>${lead.name}</b>. Available stock in each warehouse is shown below:
+              ${isAlreadyTransferred ? 'Update the dispatch warehouse for this sale:' : 'Select the warehouse for each product to dispatch for <b>' + (lead.name || 'this lead') + '</b>. Available stock in each warehouse is shown below:'}
             </p>
 
             ${rawItems.length > 1 ? `
@@ -341,7 +358,7 @@ export default function LeadDetails() {
 
             <div style="margin-bottom: 12px;">
               <label style="display: block; font-weight: 700; font-size: 12px; color: #334155; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px;">
-                Products & Selected Warehouses (${rawItems.length} items):
+                Products & Selected Warehouses (${rawItems.length > 0 ? `${rawItems.length} items` : '1 warehouse'}):
               </label>
               <div style="max-height: 280px; overflow-y: auto; padding-right: 2px;">
                 ${itemsHtml}
@@ -349,13 +366,13 @@ export default function LeadDetails() {
             </div>
 
             <label style="display: block; font-weight: 600; margin-bottom: 4px; color: #334155; font-size: 12px;">Transport / Dispatch Instructions (Optional)</label>
-            <textarea id="swal-dispatch-remarks" placeholder="E.g., Fragile handling, Fast courier, Specific packaging..." style="width: 100%; height: 60px; margin: 0; padding: 8px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 12px; box-sizing: border-box;"></textarea>
+            <textarea id="swal-dispatch-remarks" placeholder="E.g., Fragile handling, Fast courier, Specific packaging..." style="width: 100%; height: 60px; margin: 0; padding: 8px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 12px; box-sizing: border-box;">${lead.dispatchRemarks || ''}</textarea>
           </div>
         `,
         focusConfirm: false,
         showCancelButton: true,
-        confirmButtonText: 'Confirm & Transfer',
-        confirmButtonColor: '#10B981',
+        confirmButtonText: isAlreadyTransferred ? 'Update Warehouse' : 'Confirm & Transfer',
+        confirmButtonColor: isAlreadyTransferred ? '#9333ea' : '#10B981',
         cancelButtonText: 'Cancel',
         didOpen: () => {
           const updateWarnings = () => {
@@ -396,6 +413,7 @@ export default function LeadDetails() {
           itemSelects.forEach(sel => {
             sel.addEventListener('change', updateWarnings);
           });
+          updateWarnings();
 
           const masterSelect = document.getElementById('swal-master-wh');
           if (masterSelect) {
@@ -413,24 +431,33 @@ export default function LeadDetails() {
           let missingItem = null;
           let primaryWarehouseId = '';
 
-          for (let i = 0; i < rawItems.length; i++) {
-            const el = document.getElementById(`swal-item-wh-${i}`);
-            const whVal = el ? el.value : '';
-            if (!whVal) {
-              missingItem = rawItems[i].name || `Item #${i + 1}`;
-              break;
+          if (rawItems.length === 0) {
+            const singleWh = document.getElementById('swal-single-wh')?.value;
+            if (!singleWh) {
+              Swal.showValidationMessage('Please select a dispatch warehouse!');
+              return false;
             }
-            itemWarehouses[i] = whVal;
-            if (rawItems[i].productId?._id || rawItems[i].productId) {
-              const pId = (rawItems[i].productId._id || rawItems[i].productId).toString();
-              itemWarehouses[pId] = whVal;
+            primaryWarehouseId = singleWh;
+          } else {
+            for (let i = 0; i < rawItems.length; i++) {
+              const el = document.getElementById(`swal-item-wh-${i}`);
+              const whVal = el ? el.value : '';
+              if (!whVal) {
+                missingItem = rawItems[i].name || `Item #${i + 1}`;
+                break;
+              }
+              itemWarehouses[i] = whVal;
+              if (rawItems[i].productId?._id || rawItems[i].productId) {
+                const pId = (rawItems[i].productId._id || rawItems[i].productId).toString();
+                itemWarehouses[pId] = whVal;
+              }
+              if (!primaryWarehouseId) primaryWarehouseId = whVal;
             }
-            if (!primaryWarehouseId) primaryWarehouseId = whVal;
-          }
 
-          if (missingItem) {
-            Swal.showValidationMessage(`Please choose a warehouse for "${missingItem}"!`);
-            return false;
+            if (missingItem) {
+              Swal.showValidationMessage(`Please choose a warehouse for "${missingItem}"!`);
+              return false;
+            }
           }
 
           const remarks = document.getElementById('swal-dispatch-remarks')?.value || '';
@@ -440,11 +467,21 @@ export default function LeadDetails() {
 
       if (formValues && formValues.warehouseId) {
         setActionLoading(true);
-        const response = await axios.put(`${import.meta.env.VITE_API_BASE_URL}/accounts/leads/${id}/transfer`, formValues, {
+        const endpoint = lead.transferredToInstallation
+          ? `${import.meta.env.VITE_API_BASE_URL}/accounts/leads/${id}/warehouse`
+          : `${import.meta.env.VITE_API_BASE_URL}/accounts/leads/${id}/transfer`;
+
+        const response = await axios.put(endpoint, formValues, {
           headers: { Authorization: `Bearer ${token}` }
         });
         if (response.data.status === 'success') {
-          Swal.fire('Request Submitted!', 'Transfer request submitted to SuperAdmin for approval. Stock records will be maintained in the Stock Panel upon approval.', 'success');
+          Swal.fire(
+            'Success!',
+            lead.transferredToInstallation
+              ? 'Dispatch warehouse updated successfully.'
+              : 'Transfer request submitted to SuperAdmin for approval. Stock records will be maintained in the Stock Panel upon approval.',
+            'success'
+          );
           setLead(response.data.data.lead);
         }
       }
@@ -697,22 +734,44 @@ export default function LeadDetails() {
                   {lead.productDetails || 'No details provided'}
                 </div>
 
-                {lead.dispatchWarehouse && (
-                  <div className="mt-3 p-3 bg-purple-50 rounded-lg border border-purple-200 text-sm">
-                    <div className="flex items-center gap-2 text-purple-900 font-semibold mb-1">
-                      <Truck size={16} className="text-purple-600" />
-                      <span>Dispatch Warehouse: {lead.dispatchWarehouse.name} {lead.dispatchWarehouse.code ? `(${lead.dispatchWarehouse.code})` : ''}</span>
+                <div className="mt-3 p-3 bg-purple-50 rounded-lg border border-purple-200 text-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-purple-900 font-semibold">
+                      <Truck size={16} className="text-purple-600 flex-shrink-0" />
+                      <span>
+                        Dispatch Warehouse:{' '}
+                        {lead.dispatchWarehouse?.name ? (
+                          <span className="font-bold text-purple-950">
+                            {lead.dispatchWarehouse.name} {lead.dispatchWarehouse.code ? `(${lead.dispatchWarehouse.code})` : ''}
+                          </span>
+                        ) : (
+                          <span className="text-amber-700 font-semibold text-xs bg-amber-100/90 px-2 py-0.5 rounded border border-amber-300">
+                            ⚠️ Not Selected Yet
+                          </span>
+                        )}
+                      </span>
                     </div>
-                    {lead.dispatchWarehouse.city && (
-                      <p className="text-xs text-purple-700 ml-6">City / Location: {lead.dispatchWarehouse.city}</p>
-                    )}
-                    {lead.dispatchRemarks && (
-                      <p className="text-xs text-purple-800 mt-1 ml-6 bg-purple-100/70 px-2 py-0.5 rounded inline-block">
-                        Note: {lead.dispatchRemarks}
-                      </p>
+                    {lead.verificationStatus === 'verified' && (
+                      <button
+                        type="button"
+                        disabled={actionLoading}
+                        onClick={handleTransferToInstallation}
+                        className="px-2.5 py-1 text-xs font-semibold bg-purple-600 hover:bg-purple-700 text-white rounded-md shadow-xs flex items-center gap-1 transition-all whitespace-nowrap"
+                      >
+                        <Edit size={12} />
+                        {lead.dispatchWarehouse?.name ? 'Change Warehouse' : 'Select Warehouse'}
+                      </button>
                     )}
                   </div>
-                )}
+                  {lead.dispatchWarehouse?.city && (
+                    <p className="text-xs text-purple-700 ml-6 mt-0.5">City / Location: {lead.dispatchWarehouse.city}</p>
+                  )}
+                  {lead.dispatchRemarks && (
+                    <p className="text-xs text-purple-800 mt-1 ml-6 bg-purple-100/70 px-2 py-0.5 rounded inline-block">
+                      Note: {lead.dispatchRemarks}
+                    </p>
+                  )}
+                </div>
               </div>
               <div className="space-y-4">
                 <div>
@@ -978,9 +1037,17 @@ export default function LeadDetails() {
                 )}
                 {lead.transferredToInstallation && (
                   <div className="mt-4 pt-4 border-t border-gray-100">
-                    <div className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 bg-emerald-50 text-emerald-700 border border-emerald-100 rounded-lg text-sm font-medium mb-4">
+                    <div className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 bg-emerald-50 text-emerald-700 border border-emerald-100 rounded-lg text-sm font-medium mb-3">
                       <CheckCircle size={16} /> Transferred to Installation
                     </div>
+                    <button
+                      disabled={actionLoading}
+                      onClick={handleTransferToInstallation}
+                      className="w-full mb-3 py-2 bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 font-semibold rounded-lg shadow-xs transition-all disabled:opacity-50 flex justify-center items-center gap-2 text-sm"
+                    >
+                      <Truck size={16} />
+                      {lead.dispatchWarehouse?.name ? `Change Warehouse (${lead.dispatchWarehouse.name})` : 'Select Dispatch Warehouse'}
+                    </button>
                     <button
                       disabled={actionLoading}
                       onClick={handleAssignInstaller}
