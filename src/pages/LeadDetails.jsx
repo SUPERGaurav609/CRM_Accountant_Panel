@@ -682,6 +682,25 @@ export default function LeadDetails() {
                   <p className="font-semibold text-gray-800">{lead.verificationStatus === 'verified' ? 'Approved & Verified' : lead.verificationStatus === 'rejected' ? 'Rejected' : 'Pending Verification'}</p>
                 </div>
               </div>
+              <div className="flex items-start gap-3 md:col-span-2">
+                <div className="p-2 bg-rose-50 text-rose-600 rounded-lg"><MapPin size={18} /></div>
+                <div>
+                  <p className="text-sm text-gray-500 font-medium">Delivery / Customer Address</p>
+                  {lead.address || lead.city || lead.state || lead.pinCode ? (
+                    <div className="text-gray-800 font-medium">
+                      {lead.address && <p>{lead.address}</p>}
+                      {(lead.city || lead.state || lead.pinCode) && (
+                        <p className="text-sm text-gray-600 mt-0.5">
+                          {[lead.city, lead.state].filter(Boolean).join(', ')}
+                          {lead.pinCode ? `${lead.city || lead.state ? ' - ' : ''}${lead.pinCode}` : ''}
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="text-gray-400 text-sm italic">Not provided</p>
+                  )}
+                </div>
+              </div>
               {lead.invoiceUrl && (
                 <div className="flex items-start gap-3 mt-4 pt-4 border-t border-gray-100">
                   <div className="w-10 h-10 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center shrink-0">
